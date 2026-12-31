@@ -1,0 +1,27 @@
+// The built-in word list. Add, remove or swap anything you like: comma separated.
+module.exports = `
+airport, alarm clock, ambulance, anchor, ant, apple pie, armchair, astronaut, avocado, axe,
+baboon, backpack, bagpipes, bakery, balcony, ballerina, bandage, barbecue, barcode, basketball, bat, bathtub, beard, beehive, belt, bicycle, binoculars, birdcage, blanket, blender, blindfold, boomerang, bow tie, bowling, brain, bridge, broccoli, bubble bath, bucket, buffalo, bulldozer, bunk bed, burger, bus stop, butterfly, button,
+cactus, calculator, camel, camera, campfire, candle, cannon, canoe, car wash, caravan, carrot, castle, caterpillar, ceiling fan, cello, chain, chameleon, cheese, cheetah, chess, chimney, chopsticks, circus, clown, cobweb, coconut, coffee, compass, computer mouse, concert, corkscrew, corn, cow, crab, crocodile, crown, crutches, cupcake, curtain,
+dartboard, dentist, desert, detective, diamond, dice, dinosaur, dishwasher, diving board, doghouse, dolphin, domino, donkey, doorbell, doughnut, dragon, drill, drum kit, duck, dustbin,
+eagle, earthquake, eclipse, egg, elbow, electric eel, elephant, elevator, envelope, eraser, escalator, explosion, eyebrow,
+falcon, farmer, feather, fence, ferris wheel, fire engine, fireworks, fishing rod, flamingo, flashlight, flip flops, flood, flute, fog, football, footprint, forest, fork, fountain, fox, fridge, frog, frying pan, funeral,
+garage, garlic, ghost, giraffe, glacier, glue, goat, goldfish, golf, gorilla, graduation, grapes, grasshopper, graveyard, guitar, gym,
+haircut, hammer, hammock, hamster, handcuffs, handshake, harp, headphones, hedgehog, helicopter, helmet, hiccup, high heels, hippo, honey, hopscotch, horseshoe, hospital, hot air balloon, hot dog, hourglass, hurricane, hyena,
+ice cream, iceberg, igloo, invisible, iron, island, ivy,
+jacket, jealous, jellyfish, jet ski, jigsaw, judge, juggler, jungle, jumping castle,
+kangaroo, karate, kennel, ketchup, kettle, key, keyboard, king, kite, kiwi, knee, knight, koala,
+ladder, ladybird, lasagne, laser, lawnmower, leaf, lemon, leopard, library, lifeguard, lighthouse, lightning, lion, lipstick, lizard, load shedding, lobster, lollipop, lunchbox,
+magician, magnet, mammoth, map, marathon, marshmallow, mask, maze, meerkat, melting, mermaid, microphone, microscope, milkshake, mirror, moon, mosquito, motorbike, mountain, moustache, mummy, muscle, mushroom,
+necklace, nest, newspaper, nightmare, ninja, nose, notebook, nurse,
+oasis, octopus, oil, onion, orchestra, origami, ostrich, oven, owl, oyster,
+paintbrush, palm tree, pancake, panda, paper plane, parachute, parrot, passport, peacock, peanut, pelican, penguin, periscope, photocopier, piano, picnic, pigeon, pillow fight, pineapple, pirate, pizza, plank, plumber, polar bear, popcorn, porcupine, postman, potato, power line, puddle, pumpkin, puppet, puzzle, pyramid,
+quicksand, quilt,
+rabbit, raccoon, radio, rainbow, rake, razor, recycling, referee, reindeer, remote control, rhino, ring, robot, rocket, rocking chair, roller coaster, rollerblades, roof, rooster, rowing, rugby, ruler,
+safari, sailboat, sandcastle, sandwich, satellite, saxophone, scarecrow, scarf, scissors, scorpion, screwdriver, scuba diver, seagull, seahorse, seesaw, shadow, shark, sheep, shipwreck, shopping trolley, shower, skateboard, skeleton, ski lift, skunk, sleeping bag, slide, sloth, slug, smoke, snail, snake, sneeze, snowman, soap, sock, solar panel, spaceship, spaghetti, spider, sponge, spring roll, squirrel, stapler, starfish, statue, stethoscope, submarine, suitcase, sunburn, sunflower, sunglasses, surfboard, sushi, swan, swimming pool, swing, sword,
+table tennis, taco, tattoo, taxi, teapot, telescope, tennis, tent, termite, thermometer, thief, thumb, tiger, tightrope, toaster, toilet paper, tombstone, toothbrush, tornado, tortoise, tractor, traffic jam, traffic light, trampoline, treasure chest, treehouse, trombone, trophy, truck, tug of war, tunnel, turkey, typewriter,
+umbrella, unicorn, unicycle, uniform,
+vacuum cleaner, vampire, vase, vending machine, violin, volcano, vulture,
+waffle, walkie talkie, wallet, warthog, washing machine, wasp, watermelon, waterfall, wedding, whale, wheelbarrow, wheelchair, whistle, wig, wind turbine, windmill, witch, wizard, wolf, wrestling,
+xylophone, yawn, yoga, yoyo, zebra, zip, zombie
+`.split(',').map(s => s.trim()).filter(Boolean);
