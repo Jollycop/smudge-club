@@ -44,11 +44,11 @@ const send = (p, m) => { if (p.ws && p.ws.readyState === 1) p.ws.send(JSON.strin
 class Room {
   constructor(code) {
     this.code = code; this.players = []; this.host = null; this.phase = 'lobby';
-    this.settings = { rounds: 3, time: 80, choices: 3, hints: 2, custom: '', customOnly: false };
+    this.settings = { rounds: 3, time: 80, choices: 3, hints: 2, difficulty: 2, adapt: true, custom: '', customOnly: false };
     this.round = 0; this.ops = []; this.points = 0; this.gallery = []; this.emptySince = Date.now();
-    this.bag = []; this.resetTurn();
+    this.decks = {}; this.level = 2; this.tier = 0; this.shift = 0; this.resetTurn();
   }
-  resetTurn() { this.drawer = null; this.word = null; this.choices = []; this.shown = new Set(); this.guessed = new Set(); this.gains = {}; this.why = ''; this.likes = 0; }
+  resetTurn() { this.drawer = null; this.word = null; this.choices = []; this.shown = new Set(); this.guessed = new Map(); this.votes = {}; this.gains = {}; this.why = ''; this.likes = 0; }
   on() { return this.players.filter(p => p.ws); }
   get(id) { return this.players.find(p => p.id === id); }
   all(m, except) { const s = JSON.stringify(m); for (const p of this.players) if (p !== except && p.ws && p.ws.readyState === 1) p.ws.send(s); }
@@ -63,10 +63,10 @@ class Room {
   push() {
     const base = {
       t: 'state', code: this.code, host: this.host, phase: this.phase, round: this.round, settings: this.settings,
-      drawer: this.drawer, mask: this.mask(), dur: this.dur, left: this.ends ? Math.max(0, this.ends - Date.now()) : 0, why: this.why, likes: this.likes,
+      drawer: this.drawer, mask: this.mask(), dur: this.dur, left: this.ends ? Math.max(0, this.ends - Date.now()) : 0, why: this.why, tier: this.tier, canVote: this.phase === 'reveal' && this.adapting(), likes: this.likes,
       players: this.players.map(p => ({ id: p.id, name: p.name, hue: p.hue, on: !!p.ws, score: p.score, got: this.guessed.has(p.id), gain: this.gains[p.id] || 0 })),
     };
-    for (const p of this.on()) send(p, { ...base, you: p.id,
+    for (const p of this.on()) send(p, { ...base, you: p.id, vote: this.votes[p.id] || 0,
       word: this.word && this.knows(p) ? this.word : null,
       choices: this.phase === 'choosing' && p.id === this.drawer ? this.choices : null });
   }
@@ -75,29 +75,53 @@ class Room {
   start() {
     if (this.on().length < 2) return;
     this.players.forEach(p => { p.score = 0; p.drew = 0; p.liked = ''; });
-    this.gallery = []; this.round = 1; this.bag = [];
+    this.gallery = []; this.round = 1; this.level = this.settings.difficulty; this.tier = 0; this.shift = 0; delete this.decks.custom;
     this.nextTurn();
   }
+  pull(key, words) { // each list is dealt like a deck of cards, so words don't repeat until it runs out
+    if (!this.decks[key] || !this.decks[key].length) this.decks[key] = shuffle([...words]);
+    return this.decks[key].pop();
+  }
   pickWords() {
-    const custom = [...new Set(this.settings.custom.split(/[,\n]/).map(w => clean(w, 30)).filter(w => norm(w)))];
-    const n = this.settings.choices;
-    if (this.bag.length < n) {
-      this.bag = this.settings.customOnly && custom.length >= n ? shuffle([...custom]) : shuffle([...new Set([...WORDS, ...custom])]);
-      // when mixing, bring custom words forward so they actually turn up
-      if (!this.settings.customOnly && custom.length) {
-        const rest = this.bag.filter(w => !custom.includes(w)), mine = shuffle([...custom]);
-        this.bag = []; while (rest.length) { this.bag.push(rest.pop()); if (mine.length && rnd(3) === 0) this.bag.push(mine.pop()); }
-      }
+    const s = this.settings, n = s.choices, out = [];
+    const custom = [...new Set(s.custom.split(/[,\n]/).map(w => clean(w, 30)).filter(w => norm(w)))];
+    if (this.customWas !== s.custom) { this.customWas = s.custom; delete this.decks.custom; }
+    const only = s.customOnly && custom.length >= n;
+    const low = Math.floor(this.level); // level 2.3 means mostly medium words, with a 30% chance of a hard turn
+    this.tier = only ? 0 : Math.min(3, low + (rnd(1000) / 1000 < this.level - low ? 1 : 0));
+    for (let tries = 0; out.length < n && tries < 200; tries++) {
+      const mine = only || (custom.length && !(this.decks.custom && !this.decks.custom.length) && rnd(4) === 0); // mixed in: once each per game
+      const w = mine ? this.pull('custom', custom) : this.pull(this.tier, [WORDS.easy, WORDS.medium, WORDS.hard][this.tier - 1]);
+      if (!out.includes(w)) out.push(w);
     }
-    return this.bag.splice(0, n);
+    return out;
+  }
+  divider() { const d = this.get(this.drawer); return { t: 'chat', kind: 'turn', text: `Round ${this.round} \u00b7 ${d ? d.name : 'Someone'} draws` }; }
+  adapting() { return this.settings.adapt && this.tier > 0; }
+  measure(others) { // 0 = nobody got it, 1 = everybody got it instantly
+    if (!this.guessed.size && !this.ops.length) return 0; // nothing was drawn, so it says nothing about the word
+    const ease = [...this.guessed.values()].reduce((a, left) => a + left, 0) / others;
+    if (ease > 0.55) return 0.15 + (ease - 0.55) * 0.5;
+    if (ease < 0.3) return -0.1 - (0.3 - ease) * 0.7;
+    return 0;
+  }
+  adapt() {
+    if (!this.adapting()) return;
+    const v = Object.values(this.votes), vote = v.reduce((a, b) => a + b, 0) / Math.max(1, this.on().length) * 0.5;
+    const before = Math.round(this.level);
+    this.level = Math.min(3, Math.max(1, this.level + this.shift + vote));
+    const now = Math.round(this.level); this.shift = 0;
+    if (now !== before) return (now > before ? 'Stepping it up: harder words from here.' : 'Easing off: simpler words from here.');
+    return '';
   }
   nextTurn() {
-    this.resetTurn(); this.ops = []; this.points = 0;
+    const shifted = this.adapt(); this.resetTurn(); this.ops = []; this.points = 0;
     if (this.on().length < 2) return this.toLobby('Not enough players left, so it\u2019s back to the lobby.');
     let d = this.on().find(p => p.drew < this.round);
     if (!d) { this.round++; if (this.round > this.settings.rounds) return this.finish(); d = this.on().find(p => p.drew < this.round); }
     d.drew = this.round; this.drawer = d.id; this.choices = this.pickWords();
     this.all({ t: 'sync', ops: [] });
+    this.all(this.divider()); if (shifted) this.note(shifted);
     this.phaseTo('choosing', CHOOSE_MS, () => this.choose(rnd(this.choices.length)));
     this.push();
   }
@@ -117,7 +141,7 @@ class Room {
     if (g === w) {
       const frac = Math.max(0, this.ends - Date.now()) / this.dur;
       const pts = 50 + Math.round(20 * frac) * 10 + (this.guessed.size === 0 ? 50 : 0);
-      this.guessed.add(p.id); this.gains[p.id] = pts; p.score += pts;
+      this.guessed.set(p.id, frac); this.gains[p.id] = pts; p.score += pts;
       this.all({ t: 'chat', kind: 'got', from: p.id, name: p.name, text: 'got it!' });
       if (!this.checkDone()) this.push();
       return;
@@ -134,11 +158,13 @@ class Room {
   endTurn(why) {
     const d = this.get(this.drawer), others = Math.max(1, this.players.filter(p => p.id !== this.drawer && (p.ws || this.guessed.has(p.id))).length);
     if (d && this.guessed.size && why !== 'left') {
-      const sum = [...this.guessed].reduce((a, id) => a + (this.gains[id] || 0), 0);
+      const sum = [...this.guessed.keys()].reduce((a, id) => a + (this.gains[id] || 0), 0);
       const pts = Math.round(sum / others * 0.8 / 10) * 10; this.gains[d.id] = pts; d.score += pts;
     }
     this.why = why; this.shot = null;
+    this.shift = why === 'left' ? 0 : this.measure(others);
     if (this.ops.length) { this.shot = { id: this.gallery.length, name: d ? d.name : 'Someone', word: this.word, ops: this.ops, likes: this.likes }; this.gallery.push(this.shot); }
+    this.note(`The word was \u201c${this.word}\u201d`);
     this.phaseTo('reveal', REVEAL_MS, () => this.nextTurn());
     this.push();
   }
@@ -231,6 +257,7 @@ function handle(ws, m) {
     send(p, { t: 'joined', code: room.code, id: p.id, token: p.token });
     room.players.forEach(q => send(p, { t: 'av', id: q.id, src: q.avatar }));
     if (!back) { room.all({ t: 'av', id: p.id, src: p.avatar }, p); room.note(`${p.name} joined`); }
+    if (room.drawer) send(p, room.divider());
     send(p, { t: 'sync', ops: room.ops });
     if (room.phase === 'over') send(p, { t: 'gallery', items: room.gallery });
     return room.push();
@@ -248,9 +275,10 @@ function handle(ws, m) {
       if (m.i === 0 && p.liked !== r.drawer + ':' + r.round) { p.liked = r.drawer + ':' + r.round; r.likes++; if (r.phase === 'reveal' && r.shot) r.shot.likes = r.likes; }
       r.all({ t: 'react', e }); break;
     }
+    case 'vote': if (r.phase === 'reveal' && r.adapting()) { const v = m.v > 0 ? 1 : -1; if (r.votes[p.id] === v) delete r.votes[p.id]; else r.votes[p.id] = v; r.push(); } break;
     case 'set': if (host && r.phase === 'lobby' && m.s) {
       const s = r.settings;
-      r.settings = { rounds: int(m.s.rounds, 1, 10, s.rounds), time: int(m.s.time, 20, 240, s.time), choices: int(m.s.choices, 1, 5, s.choices), hints: int(m.s.hints, 0, 5, s.hints),
+      r.settings = { rounds: int(m.s.rounds, 1, 10, s.rounds), time: int(m.s.time, 20, 240, s.time), choices: int(m.s.choices, 1, 5, s.choices), hints: int(m.s.hints, 0, 5, s.hints), difficulty: int(m.s.difficulty, 1, 3, s.difficulty), adapt: !!m.s.adapt,
         custom: String(m.s.custom ?? '').slice(0, 5000), customOnly: !!m.s.customOnly };
       r.push();
     } break;

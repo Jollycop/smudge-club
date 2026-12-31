@@ -224,7 +224,7 @@ function render(was) {
   else if (S.word) { w.className = 'plain'; w.append(S.word); }
   else for (const c of S.mask) w.append(el('i', c === '_' ? '' : /[\p{L}\p{N}]/u.test(c) ? 'f' : 'sp', c === '_' ? '' : c));
   const lens = S.mask.split(/[^\p{L}\p{N}_]+/u).filter(Boolean).map(x => x.length).join(' + ');
-  $('sub').textContent = `Round ${S.round} of ${S.settings.rounds}` + (S.phase === 'drawing' ? (mine ? ' \u00b7 draw this' : S.word ? ' \u00b7 you got it' : ` \u00b7 ${lens} letters`) : '');
+  $('sub').textContent = `Round ${S.round} of ${S.settings.rounds}` + (S.phase === 'drawing' ? (mine ? ' \u00b7 draw this' : S.word ? ' \u00b7 you got it' : ` \u00b7 ${lens} letters`) : S.tier ? ` \u00b7 ${['easy', 'medium', 'hard'][S.tier - 1]} word` : '');
   fitWord();
   // players, best first
   const strip = $('strip'); strip.textContent = '';
@@ -238,6 +238,7 @@ function render(was) {
   } else if (S.phase === 'reveal') {
     o.append(el('h3', '', `It was \u201c${S.word}\u201d`), el('p', '', { all: 'Everyone got it!', time: 'Time\u2019s up', left: `${name} dropped out` }[S.why]));
     const ul = el('ul'); S.players.filter(p => p.gain).sort((a, b) => b.gain - a.gain).forEach(p => { const li = el('li', '', p.name + ' '); li.append(el('b', '', '+' + p.gain)); ul.append(li); }); o.append(ul);
+    if (S.canVote) { const d = el('div', 'vote'); [[1, 'Too easy'], [-1, 'Too hard']].forEach(([v, t]) => { const b = el('button', '', t); b.ariaPressed = String(S.vote === v); b.onpointerdown = e => e.preventDefault(); b.onclick = () => send({ t: 'vote', v }); d.append(b); }); o.append(d); }
   }
   fit();
 }
@@ -249,17 +250,17 @@ function drawLobby() {
   const ul = $('lplayers'); ul.textContent = '';
   for (const p of S.players) { const li = el('li'); li.append(avatar(p), el('div', '', p.name)); if (p.id === S.host || !p.on) li.append(el('small', '', p.on ? 'host' : 'away')); if (host && p.id !== S.you) li.append(kick(p)); ul.append(li); }
   document.querySelectorAll('.set').forEach(r => {
-    const { k, min, max, step, unit } = r.dataset, v = S.settings[k]; r.querySelector('div')?.remove();
+    const { k, min, max, step, unit, names } = r.dataset, v = S.settings[k]; r.querySelector('div')?.remove();
     const d = el('div'), mk = (t, to, label) => { const b = el('button', '', t); b.ariaLabel = `${label} ${r.firstElementChild.textContent}`; b.disabled = !host || to < +min || to > +max; b.onclick = () => setting({ [k]: to }); return b; };
-    d.append(mk('\u2212', v - +step, 'Less'), el('b', '', v + (unit || '')), mk('+', v + +step, 'More')); r.append(d);
+    d.append(mk('\u2212', v - +step, 'Less'), el('b', '', names ? names.split(',')[v - 1] : v + (unit || '')), mk('+', v + +step, 'More')); r.append(d);
   });
   $('customwrap').hidden = !host;
   if (document.activeElement !== $('custom')) { $('custom').value = S.settings.custom; }
-  $('only').checked = S.settings.customOnly;
+  $('only').checked = S.settings.customOnly; $('adapt').checked = S.settings.adapt; $('adapt').disabled = !host;
   const st = $('start'); st.disabled = !host || n < 2; st.textContent = n < 2 ? 'Waiting for one more player' : host ? 'Start the game' : 'Waiting for the host to start';
 }
 const setting = c => send({ t: 'set', s: { ...S.settings, custom: $('custom').value, customOnly: $('only').checked, ...c } });
-$('custom').onchange = () => setting({}); $('only').onchange = () => { setting({}); const n = $('custom').value.split(/[,\n]/).filter(w => w.trim()).length; if ($('only').checked && n < S.settings.choices) toast(`Add at least ${S.settings.choices} words for this to work`); };
+$('adapt').onchange = () => setting({ adapt: $('adapt').checked }); $('custom').onchange = () => setting({}); $('only').onchange = () => { setting({}); const n = $('custom').value.split(/[,\n]/).filter(w => w.trim()).length; if ($('only').checked && n < S.settings.choices) toast(`Add at least ${S.settings.choices} words for this to work`); };
 $('start').onclick = () => { if (document.activeElement === $('custom')) setting({}); send({ t: 'start' }); };
 function kick(p) { const b = el('button', 'x', 'Kick'); b.ariaLabel = 'Kick ' + p.name; b.onclick = () => { if (confirm(`Remove ${p.name} from the room?`)) send({ t: 'kick', id: p.id }); }; return b; }
 const ranked = () => [...S.players].sort((a, b) => b.score - a.score);

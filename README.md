@@ -34,7 +34,8 @@ wake it. Open the link just before you play. Rooms live in memory, so a restart 
 
 | What | Where |
 | --- | --- |
-| Word list | `words.js` |
+| Word lists (easy, medium, hard) | `words.js` |
+| How fast difficulty adapts | `measure` and `adapt` in `server.js` |
 | Points, timers, player limit | `server.js` (constants at the top, scoring in `guess` and `endTurn`) |
 | Colours and brush sizes | `COLORS` and `SIZES` at the top of `public/client.js` |
 | Look and layout | `public/style.css` |
