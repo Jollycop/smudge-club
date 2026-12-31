@@ -109,5 +109,9 @@ label{font-weight:700;font-size:15px;display:block;margin-bottom:4px}label small
 #gallery canvas{width:100%;display:block;background:#fff;margin-bottom:6px}#gallery small{display:block;color:var(--soft)}
 dialog{margin:auto;border:0;border-radius:8px;background:var(--paper);color:var(--ink);padding:18px;width:min(92vw,400px);max-height:88dvh;overflow-y:auto}dialog::backdrop{background:#06201cb3}
 dialog>.btn{width:100%;margin-top:8px}
+.devbtn{display:none;background:var(--rubber);color:var(--ink);font-weight:750;font-size:14px;border-radius:6px;min-height:44px;padding:0 10px;flex:none}.dev .devbtn{display:block}.lobbyhead{gap:8px}.lobbyhead>div{margin-right:auto}#over .devbtn{align-self:flex-start}
+.gap{margin-top:12px}#pinform .btn{width:100%;margin-top:10px}#pinerr{color:#a3283b;font-weight:650;min-height:1.4em;margin-top:6px}
+#devinfo{color:var(--soft);font-size:15px;margin:-4px 0 4px}.drow{padding:8px 0;border-top:1px solid var(--rule)}.drow span{font-size:14px;font-weight:700}.drow div{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}
+.drow button{flex:1 1 auto;min-height:44px;padding:0 10px;border-radius:6px;background:#e9ebdf;font-weight:650;font-size:15px}.drow button[aria-pressed=true]{background:var(--ink);color:var(--paper)}
 #toast{position:fixed;left:50%;top:calc(66px + var(--st));transform:translateX(-50%);background:var(--ink);color:var(--paper);border:2px solid var(--pencil);border-radius:6px;padding:10px 16px;width:max-content;max-width:88vw;opacity:0;pointer-events:none;transition:opacity .2s;z-index:9}#toast.on{opacity:1}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}#floaters span{animation-duration:.8s}}

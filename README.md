@@ -30,12 +30,19 @@ Uploading changed files to GitHub later updates the game automatically.
 The free plan sleeps after 15 quiet minutes, and the next visit takes about a minute to
 wake it. Open the link just before you play. Rooms live in memory, so a restart ends them.
 
+## Test mode (playing alone with bots)
+
+Tap the Smudge Club title five times, or add `?test` to the address, then enter the PIN from `config.js`.
+You get a private room with bots and a pink Test button. Test rooms can't be joined without the PIN,
+and the tools don't work in normal rooms. Bots scribble at random; they don't draw the actual word.
+
 ## Changing things
 
 | What | Where |
 | --- | --- |
 | Word lists (easy, medium, hard) | `words.js` |
 | How fast difficulty adapts | `measure` and `adapt` in `server.js` |
+| Test mode PIN | `config.js` |
 | Points, timers, player limit | `server.js` (constants at the top, scoring in `guess` and `endTurn`) |
 | Colours and brush sizes | `COLORS` and `SIZES` at the top of `public/client.js` |
 | Look and layout | `public/style.css` |

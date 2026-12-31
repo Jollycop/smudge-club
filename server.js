@@ -3,6 +3,8 @@
 const http = require('http'), fs = require('fs'), path = require('path'), os = require('os'), crypto = require('crypto');
 const { WebSocketServer } = require('ws');
 const WORDS = require('./words');
+const test = require('./testroom');
+const PIN = String(process.env.DEV_PIN || require('./config').devPin || '');
 
 const PORT = process.env.PORT || 3000;
 const MAX_PLAYERS = 12;
@@ -50,22 +52,30 @@ class Room {
   }
   resetTurn() { this.drawer = null; this.word = null; this.choices = []; this.shown = new Set(); this.guessed = new Map(); this.votes = {}; this.gains = {}; this.why = ''; this.likes = 0; }
   on() { return this.players.filter(p => p.ws); }
+  humans() { return this.on().filter(p => !p.bot); }
   get(id) { return this.players.find(p => p.id === id); }
   all(m, except) { const s = JSON.stringify(m); for (const p of this.players) if (p !== except && p.ws && p.ws.readyState === 1) p.ws.send(s); }
   note(text, kind = 'info') { this.all({ t: 'chat', kind, text }); }
   phaseTo(phase, ms, next) {
     clearTimeout(this.timer); (this.hintTimers || []).forEach(clearTimeout); this.hintTimers = [];
-    this.phase = phase; this.dur = ms || 0; this.ends = ms ? Date.now() + ms : 0;
-    if (ms) this.timer = setTimeout(next, ms);
+    this.phase = phase; this.dur = ms || 0; this.ends = ms ? Date.now() + ms : 0; this.next = ms ? next : null; this.held = ms || 0;
+    if (ms && !(this.dev && this.dev.frozen)) this.timer = setTimeout(next, ms);
+  }
+  left() { return !this.ends ? 0 : this.dev && this.dev.frozen ? this.held : Math.max(0, this.ends - Date.now()); }
+  freeze(on) { // test rooms only
+    if (on) { this.held = this.left(); clearTimeout(this.timer); }
+    else if (this.next) { this.ends = Date.now() + this.held; this.timer = setTimeout(this.next, this.held); }
+    this.dev.frozen = on;
   }
   knows(p) { return p.id === this.drawer || this.guessed.has(p.id) || this.phase === 'reveal'; }
   mask() { return this.word ? [...this.word].map((c, i) => !isLetter(c) || this.shown.has(i) ? c : '_').join('') : ''; }
   push() {
     const base = {
       t: 'state', code: this.code, host: this.host, phase: this.phase, round: this.round, settings: this.settings,
-      drawer: this.drawer, mask: this.mask(), dur: this.dur, left: this.ends ? Math.max(0, this.ends - Date.now()) : 0, why: this.why, tier: this.tier, canVote: this.phase === 'reveal' && this.adapting(), likes: this.likes,
+      drawer: this.drawer, mask: this.mask(), dur: this.dur, left: this.left(), why: this.why, tier: this.tier, canVote: this.phase === 'reveal' && this.adapting(), likes: this.likes,
       players: this.players.map(p => ({ id: p.id, name: p.name, hue: p.hue, on: !!p.ws, score: p.score, got: this.guessed.has(p.id), gain: this.gains[p.id] || 0 })),
     };
+    if (this.dev) base.dev = { ...this.dev, word: this.word, level: Math.round(this.level * 100) / 100, count: this.players.filter(p => p.bot).length };
     for (const p of this.on()) send(p, { ...base, you: p.id, vote: this.votes[p.id] || 0,
       word: this.word && this.knows(p) ? this.word : null,
       choices: this.phase === 'choosing' && p.id === this.drawer ? this.choices : null });
@@ -107,7 +117,7 @@ class Room {
   }
   adapt() {
     if (!this.adapting()) return;
-    const v = Object.values(this.votes), vote = v.reduce((a, b) => a + b, 0) / Math.max(1, this.on().length) * 0.5;
+    const v = Object.values(this.votes), vote = v.reduce((a, b) => a + b, 0) / Math.max(1, this.humans().length) * 0.5;
     const before = Math.round(this.level);
     this.level = Math.min(3, Math.max(1, this.level + this.shift + vote));
     const now = Math.round(this.level); this.shift = 0;
@@ -118,11 +128,13 @@ class Room {
     const shifted = this.adapt(); this.resetTurn(); this.ops = []; this.points = 0;
     if (this.on().length < 2) return this.toLobby('Not enough players left, so it\u2019s back to the lobby.');
     let d = this.on().find(p => p.drew < this.round);
+    if (this.dev) d = test.drawer(this, d);
     if (!d) { this.round++; if (this.round > this.settings.rounds) return this.finish(); d = this.on().find(p => p.drew < this.round); }
     d.drew = this.round; this.drawer = d.id; this.choices = this.pickWords();
     this.all({ t: 'sync', ops: [] });
     this.all(this.divider()); if (shifted) this.note(shifted);
     this.phaseTo('choosing', CHOOSE_MS, () => this.choose(rnd(this.choices.length)));
+    if (this.dev) test.act(this);
     this.push();
   }
   choose(i) {
@@ -132,6 +144,7 @@ class Room {
     const spots = shuffle([...this.word].map((c, k) => isLetter(c) ? k : -1).filter(k => k >= 0));
     const n = Math.min(this.settings.hints, Math.floor(spots.length / 2));
     for (let h = 0; h < n; h++) this.hintTimers.push(setTimeout(() => { this.shown.add(spots[h]); this.push(); }, ms * (0.4 + 0.5 * h / n)));
+    if (this.dev) test.act(this);
     this.push();
   }
   guess(p, text) {
@@ -139,7 +152,7 @@ class Room {
     if (this.knows(p)) { const m = { t: 'chat', kind: 'secret', from: p.id, name: p.name, text }; return this.on().filter(q => this.knows(q)).forEach(q => send(q, m)); }
     const g = norm(text), w = norm(this.word);
     if (g === w) {
-      const frac = Math.max(0, this.ends - Date.now()) / this.dur;
+      const frac = this.left() / this.dur;
       const pts = 50 + Math.round(20 * frac) * 10 + (this.guessed.size === 0 ? 50 : 0);
       this.guessed.set(p.id, frac); this.gains[p.id] = pts; p.score += pts;
       this.all({ t: 'chat', kind: 'got', from: p.id, name: p.name, text: 'got it!' });
@@ -205,10 +218,10 @@ class Room {
     if (p.id === this.drawer && (this.phase === 'choosing' || this.phase === 'drawing')) this.phase === 'drawing' ? this.endTurn('left') : this.nextTurn();
     else if (!this.checkDone()) this.push();
   }
-  fixHost() { const h = this.get(this.host); if (!h || !h.ws) { const n = this.on()[0]; if (n) this.host = n.id; } }
+  fixHost() { const h = this.get(this.host); if (!h || !h.ws) { const n = this.humans()[0]; if (n) this.host = n.id; } }
   lost(p) {
     p.ws = null; p.gone = Date.now();
-    if (!this.on().length) this.emptySince = Date.now();
+    if (!this.humans().length) this.emptySince = Date.now();
     if (p.id === this.drawer) p.away = setTimeout(() => { if (!p.ws && p.id === this.drawer) { if (this.phase === 'drawing') this.endTurn('left'); else if (this.phase === 'choosing') this.nextTurn(); } }, DRAWER_AWAY_MS);
     if (!this.checkDone()) this.push();
   }
@@ -232,17 +245,30 @@ wss.on('connection', ws => {
 });
 const avatarOk = a => typeof a === 'string' && a.length < 30000 && /^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(a) ? a : '';
 
+// ten wrong PINs locks test mode for five minutes, so it can't be guessed by trying them all
+let wrong = 0, lockedUntil = 0;
+function pinProblem(pin) {
+  if (Date.now() < lockedUntil) return 'Too many wrong PINs. Try again in five minutes.';
+  if (PIN && String(pin ?? '') === PIN) { wrong = 0; return ''; }
+  if (++wrong >= 10) { wrong = 0; lockedUntil = Date.now() + 300000; }
+  return 'That PIN isn\u2019t right.';
+}
+
 function handle(ws, m) {
   if (m.t === 'ping') return ws.send('{"t":"pong"}');
   if (m.t === 'join') {
     if (ws.player) return;
-    let room;
+    let room; const refuse = text => ws.send(JSON.stringify({ t: 'err', text }));
+    if (m.test && !(m.code && m.token)) { const bad = pinProblem(m.pin); if (bad) return refuse(bad); }
     if (m.code) {
       room = rooms.get(clean(m.code, 8).toUpperCase());
+      if (room && room.dev && !m.test && !room.players.some(q => q.token && q.token === m.token)) room = null; // test rooms stay invisible
       if (!room) return ws.send(JSON.stringify({ t: 'err', text: 'That room doesn\u2019t exist any more. Check the code, or start a new one.' }));
-    } else { if (rooms.size > 200) return; const code = newCode(); rooms.set(code, room = new Room(code)); }
+    } else { if (rooms.size > 200) return; const code = newCode(); rooms.set(code, room = new Room(code));
+      if (m.test) { room.dev = test.defaults(); for (let i = 0; i < 3; i++) test.addBot(room); } }
     let p = m.token && room.players.find(q => q.token === m.token);
     const back = !!p;
+    if (!p && room.dev) { const bad = pinProblem(m.pin); if (bad) return refuse(bad); }
     if (!p) {
       if (room.players.length >= MAX_PLAYERS) return ws.send(JSON.stringify({ t: 'err', text: `That room is full (${MAX_PLAYERS} players).` }));
       let name = clean(m.name, 14) || 'Player', base = name, n = 2;
@@ -285,6 +311,7 @@ function handle(ws, m) {
     case 'start': if (host && r.phase === 'lobby') r.start(); break;
     case 'again': if (host && r.phase === 'over') r.toLobby(); break;
     case 'kick': { const q = r.get(m.id); if (host && q && q !== p) r.drop(q, 'The host removed you from the room.'); break; }
+    case 'dev': if (r.dev) test.command(r, p, m); break;
     case 'leave': r.drop(p); break;
   }
 }
@@ -295,7 +322,7 @@ setInterval(() => { for (const ws of wss.clients) { if (!ws.alive) { ws.terminat
 setInterval(() => {
   const now = Date.now();
   for (const r of rooms.values()) {
-    if (!r.on().length) { if (now - r.emptySince > 600000) { clearTimeout(r.timer); r.hintTimers?.forEach(clearTimeout); rooms.delete(r.code); } continue; }
+    if (!r.humans().length) { if (now - r.emptySince > 600000) { clearTimeout(r.timer); r.hintTimers?.forEach(clearTimeout); rooms.delete(r.code); } continue; }
     const h = r.get(r.host); if (!h || (!h.ws && now - h.gone > 45000)) { r.fixHost(); r.push(); }
     const keep = r.phase === 'lobby' || r.phase === 'over' ? SEAT_MS.lobby : SEAT_MS.game;
     for (const p of [...r.players]) if (!p.ws && now - p.gone > keep) r.drop(p);

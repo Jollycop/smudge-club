@@ -164,14 +164,14 @@ function connect() {
   ws.onmessage = e => { let m; try { m = JSON.parse(e.data); } catch { return; } on[m.t] && on[m.t](m); };
   ws.onclose = () => { if (wantOut || !joinMsg) return; active = null; pend = []; toast('Reconnecting\u2026', 4000); setTimeout(connect, Math.min(5000, 400 * 2 ** retry++)); };
 }
-function join(code) {
+function join(code, extra) {
   const name = $('name').value.trim(); if (!name) { $('name').focus(); return toast('Add your name first'); }
   store.set('name', name); beep(0); wantOut = false; room = code || null;
-  joinMsg = { t: 'join', name, avatar: faceUsed ? face.toDataURL('image/png') : '' };
+  joinMsg = { t: 'join', name, avatar: faceUsed ? face.toDataURL('image/png') : '', ...extra };
   if (document.activeElement) document.activeElement.blur();
   connect();
 }
-function goHome(text) { wantOut = true; joinMsg = null; room = null; S = null; if (ws) { ws.onclose = null; ws.close(); } if ($('menu').open) $('menu').close(); history.replaceState(null, '', '/'); linkCode(''); show('home'); if (text) toast(text, 4500); }
+function goHome(text) { wantOut = true; joinMsg = null; room = null; S = null; if (ws) { ws.onclose = null; ws.close(); } for (const d of ['menu', 'devpanel']) if ($(d).open) $(d).close(); history.replaceState(null, '', '/'); linkCode(''); show('home'); if (text) toast(text, 4500); }
 // phones freeze background tabs: check the line the moment we come back
 document.addEventListener('visibilitychange', () => {
   if (document.hidden || !joinMsg) return; awake();
@@ -183,7 +183,7 @@ let lock; async function awake() { try { if (S && S.phase !== 'lobby' && navigat
 const on = {
   pong() { clearTimeout(pongT); },
   joined(m) { room = m.code; seat.set(room, m.token); history.replaceState(null, '', '/?r=' + room); $('feed').textContent = ''; },
-  err(m) { goHome(m.text); },
+  err(m) { const t = joinMsg && joinMsg.test; goHome(t ? '' : m.text); if (t) openPin(m.text); },
   bye(m) { goHome(m.text); },
   toast(m) { toast(m.text, 4000); },
   av(m) { avatars[m.id] = /^data:image\/png;base64,/.test(m.src) ? m.src : ''; },
@@ -206,6 +206,7 @@ function render(was) {
   const turn = !was || was.phase !== S.phase || was.drawer !== S.drawer;
   show(S.phase === 'lobby' ? 'lobby' : S.phase === 'over' ? 'over' : 'game');
   if ($('menu').open) drawMenu();
+  document.body.classList.toggle('dev', !!S.dev); if ($('devpanel').open) drawDev();
   if (S.phase === 'lobby') return drawLobby();
   if (S.phase === 'over') return drawOver(turn);
   const mine = isDrawer(), name = (S.players.find(p => p.id === S.drawer) || { name: 'Someone' }).name, me = S.players.find(p => p.id === S.you) || {};
@@ -307,11 +308,34 @@ let muted = !!store.get('muted'), ac;
 function beep(n) { try { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); ac.resume(); if (muted || !n) return;
   (n === 2 ? [523, 659, 784] : [587]).forEach((f, i) => { const o = ac.createOscillator(), g = ac.createGain(), t = ac.currentTime + i * .09; o.type = 'triangle'; o.frequency.value = f; g.gain.setValueAtTime(.12, t); g.gain.exponentialRampToValueAtTime(.001, t + .18); o.connect(g).connect(ac.destination); o.start(t); o.stop(t + .2); }); } catch {} }
 setInterval(() => {
-  if (!S || $('game').hidden) return; const left = Math.max(0, ends - performance.now());
+  if (!S || $('game').hidden) return; const left = S.dev && S.dev.frozen ? S.left : Math.max(0, ends - performance.now());
   $('secs').textContent = Math.ceil(left / 1000); $('ring').style.strokeDashoffset = 100 - (S.dur ? left / S.dur * 100 : 0);
   $('clock').classList.toggle('low', S.phase === 'drawing' && left < 10000);
 }, 200);
 setInterval(() => send({ t: 'ping' }), 60000);
+
+// ---------- test mode (needs the PIN from config.js, checked by the server) ----------
+function openPin(msg) { $('pinerr').textContent = msg || ''; $('pin').value = ''; if (!$('pinbox').open) $('pinbox').showModal(); $('pin').focus(); }
+let taps = 0, tapT; document.querySelector('.logo').onclick = () => { clearTimeout(tapT); tapT = setTimeout(() => { taps = 0; }, 1500); if (++taps >= 5) { taps = 0; openPin(); } };
+$('pinclose').onclick = () => $('pinbox').close();
+$('pinform').onsubmit = e => {
+  e.preventDefault(); const pin = $('pin').value.trim(), code = $('pincode').value.trim().toUpperCase(); if (!pin) return $('pin').focus();
+  $('pinbox').close(); if (!$('name').value.trim()) $('name').value = 'Tester'; join(code, { test: true, pin });
+};
+const dev = (what, v) => send({ t: 'dev', do: what, v });
+function drawDev() {
+  const d = S.dev; if (!d) return; const box = $('devrows'); box.textContent = '';
+  $('devinfo').textContent = [d.word ? `Word: ${d.word}` : 'No word yet', `difficulty ${d.level.toFixed(2)} of 3`, `${d.count} bots`].join(' \u00b7 ');
+  const row = (label, items) => { const r = el('div', 'drow'); r.append(el('span', '', label)); const g = el('div');
+    items.forEach(([t, fn, pressed, close]) => { const b = el('button', '', t); if (pressed != null) b.ariaPressed = String(pressed); b.onclick = () => { if (close) $('devpanel').close(); fn(); }; g.append(b); }); r.append(g); box.append(r); };
+  row('Bots', [['Add one', () => dev('add')], ['Remove one', () => dev('remove')]]);
+  row('Bots guess', [['Never', 'off'], ['Slowly', 'slow'], ['Normal', 'normal'], ['Fast', 'fast']].map(([t, v]) => [t, () => dev('bots', v), d.bots === v]));
+  row('Who draws', [['Take turns', 'turns'], ['Always me', 'me'], ['Always bots', 'bots']].map(([t, v]) => [t, () => dev('draws', v), d.draws === v]));
+  row('Difficulty now', [['Easy', 1], ['Medium', 2], ['Hard', 3]].map(([t, v]) => [t, () => dev('level', v), Math.round(d.level) === v]));
+  row('Clock', [[d.frozen ? 'Unfreeze' : 'Freeze', () => dev('freeze'), d.frozen], ['Skip ahead', () => dev('skip'), null, true], ['End the game', () => dev('finish'), null, true]]);
+  row('Make it happen', [['Bot gets it', () => dev('solve'), null, true], ['Bot chats', () => dev('talk'), null, true], ['Reaction', () => dev('react'), null, true], ['Drop my connection', () => ws.close(), null, true]]);
+}
+document.querySelectorAll('.devbtn').forEach(b => b.onclick = () => { drawDev(); $('devpanel').showModal(); }); $('devclose').onclick = () => $('devpanel').close();
 
 // ---------- start up ----------
 function linkCode(c) { $('joinknown').hidden = !c; $('joinnew').hidden = !!c; if (c) $('joinlink').textContent = 'Join room ' + c; }
@@ -321,3 +345,4 @@ $('joinlink').onclick = () => join(fromLink); $('nolink').onclick = () => { link
 $('create').onclick = () => join(); $('joinform').onsubmit = e => { e.preventDefault(); const c = $('code').value.trim().toUpperCase(); c.length === 4 ? join(c) : toast('Room codes are 4 letters'); };
 if (fromLink && seat.get(fromLink) && store.get('name')) join(fromLink);   // refreshed mid-game: walk straight back in
 fit();
+if (new URLSearchParams(location.search).has('test')) openPin();
